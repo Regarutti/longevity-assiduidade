@@ -117,6 +117,7 @@ export default function App() {
   const [audit,  setAudit]  = useState([]);
   const [selEmp, setSelEmp] = useState(null);
   const [toast,  setToast]  = useState(null);
+  const [done,   setDone]   = useState(null);
 
   useEffect(() => { boot(); }, []);
 
@@ -185,8 +186,14 @@ export default function App() {
     };
     const n = [...recs, rec];
     setRecs(n); sv(SK.RECS, n);
-    showToast(`✓ ${AL[type]} registada!`);
-    setTimeout(()=>{ setScreen("home"); setSelEmp(null); }, 1800);
+    setDone({ type, name: selEmp.name, time: ptTime(now).slice(0,5), date: ptDate(now) });
+    setScreen("done");
+  }
+
+  function endSession() {
+    setDone(null);
+    setSelEmp(null);
+    setScreen("home");
   }
 
   function upRecs(r)  { setRecs(r);  sv(SK.RECS, r);  }
@@ -215,9 +222,10 @@ export default function App() {
 
       {screen==="loading"    && <Loading />}
       {screen==="activate"   && <ActivationScreen onOk={()=>{ sv(SK.ACT,true); boot(); }} />}
-      {screen==="home"       && <HomeScreen emps={emps} recs={recs} onSelect={e=>{setSelEmp(e);setScreen("pin");}} onAdmin={()=>setScreen("admin_login")} />}
+      {screen==="home"       && <HomeScreen emps={emps} onSelect={e=>{setSelEmp(e);setScreen("pin");}} onAdmin={()=>setScreen("admin_login")} />}
       {screen==="pin"        && selEmp && <PinScreen emp={selEmp} onBack={()=>{setScreen("home");setSelEmp(null);}} onOk={()=>setScreen("action")} />}
-      {screen==="action"     && selEmp && <ActionScreen emp={selEmp} recs={recs} onBack={()=>{setScreen("home");setSelEmp(null);}} onRecord={doRecord} validate={t=>validateAction(recs,selEmp.id,t)} />}
+      {screen==="action"     && selEmp && <ActionScreen emp={selEmp} recs={recs.filter(r=>r.employeeId===selEmp.id)} onBack={()=>{setScreen("home");setSelEmp(null);}} onRecord={doRecord} validate={t=>validateAction(recs,selEmp.id,t)} />}
+      {screen==="done"       && done && <DoneScreen info={done} onDone={endSession} />}
       {screen==="admin_login"&& <AdminLogin onBack={()=>setScreen("home")} onOk={()=>setScreen("admin")} />}
       {screen==="admin"      && <AdminPanel recs={recs} audit={audit} emps={emps} onBack={()=>setScreen("home")} onRecs={upRecs} onAudit={upAudit} onEmps={upEmps} showToast={showToast} />}
     </div>
@@ -305,32 +313,12 @@ function ActivationScreen({ onOk }) {
 /* ═══════════════════════════════════════════════════════════════
    HOME SCREEN
 ═══════════════════════════════════════════════════════════════ */
-function HomeScreen({ emps, recs, onSelect, onAdmin }) {
+function HomeScreen({ emps, onSelect, onAdmin }) {
   const [clock, setClock] = useState(ptTime());
   useEffect(()=>{
     const t = setInterval(()=>setClock(ptTime()),1000);
     return ()=>clearInterval(t);
   },[]);
-
-  const td = today();
-
-  function statusOf(id) {
-    const tr = recs.filter(r=>r.employeeId===id&&r.date===td).sort((a,b)=>a.time.localeCompare(b.time));
-    if (!tr.length) return {label:"Sem registo",bg:"#f1f0ec",col:"#a8a29e"};
-    return {
-      entrada:      {label:"Presente", bg:"#d1fae5",col:"#065f46"},
-      saida:        {label:"Saiu",     bg:"#fee2e2",col:"#991b1b"},
-      inicio_pausa: {label:"Em Pausa", bg:"#fef3c7",col:"#92400e"},
-      fim_pausa:    {label:"Presente", bg:"#d1fae5",col:"#065f46"},
-    }[tr.at(-1).type]||{label:"—",bg:"#f1f0ec",col:"#a8a29e"};
-  }
-
-  const presentN = emps.filter(e=>{
-    const tr = recs.filter(r=>r.employeeId===e.id&&r.date===td);
-    if (!tr.length) return false;
-    const last = tr.sort((a,b)=>a.time.localeCompare(b.time)).at(-1).type;
-    return last==="entrada"||last==="fim_pausa";
-  }).length;
 
   const dayLabel = new Date().toLocaleDateString("pt-PT",{weekday:"long",day:"numeric",month:"long",year:"numeric"});
 
@@ -348,17 +336,11 @@ function HomeScreen({ emps, recs, onSelect, onAdmin }) {
           {clock}
         </div>
         <div style={{fontSize:13,color:"#78716c",marginTop:4,textTransform:"capitalize"}}>{dayLabel}</div>
-        {presentN>0&&(
-          <div style={{display:"inline-block",marginTop:10,background:"#ecfdf5",border:"1px solid #a7f3d0",color:"#065f46",borderRadius:20,padding:"4px 14px",fontSize:12,fontWeight:600}}>
-            {presentN} presente{presentN!==1?"s":""}
-          </div>
-        )}
       </div>
 
       {/* Cards de colaborador */}
       <div style={{display:"flex",flexDirection:"column",gap:10,flex:1}}>
         {emps.map(emp=>{
-          const st  = statusOf(emp.id);
           const ini = emp.name.split(" ").map(n=>n[0]).join("").slice(0,2).toUpperCase();
           return (
             <button key={emp.id} className="cb" onClick={()=>onSelect(emp)}
@@ -555,6 +537,26 @@ function ActionScreen({ emp, recs, onBack, onRecord, validate }) {
           </div>
         </div>
       )}
+    </div>
+  );
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   DONE SCREEN — confirmação 3s e fim de sessão
+═══════════════════════════════════════════════════════════════ */
+function DoneScreen({ info, onDone }) {
+  useEffect(()=>{
+    const t = setTimeout(onDone, 3000);
+    return ()=>clearTimeout(t);
+  },[]);
+  const col = AC[info.type]?.bg || "#10b981";
+  return (
+    <div style={{display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",minHeight:"100vh",padding:32,textAlign:"center",background:"#f8f7f4"}}>
+      <div style={{width:110,height:110,borderRadius:"50%",background:col,color:"#fff",display:"flex",alignItems:"center",justifyContent:"center",fontSize:60,fontWeight:800,boxShadow:`0 8px 28px ${col}66`,marginBottom:24}}>✓</div>
+      <h2 style={{fontSize:30,fontWeight:800,color:"#1c1917"}}>{AL[info.type]} registada</h2>
+      <p style={{fontSize:20,fontWeight:600,color:"#57534e",marginTop:8}}>{info.name}</p>
+      <p style={{fontFamily:"'DM Mono',monospace",fontSize:22,color:"#78716c",marginTop:6}}>{info.time} · {info.date}</p>
+      <p style={{fontSize:13,color:"#a8a29e",marginTop:28}}>Sessão terminada. A regressar ao ecrã inicial…</p>
     </div>
   );
 }
